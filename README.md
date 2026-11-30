@@ -99,3 +99,17 @@ A Merge will result in the creation of a new test image on Docker and 45 min lat
 
 Copyright **Deafrica** - [GitHub](https://github.com/digitalearthafrica)
 Developed by **Rodrigo de Azevedo Carvalho** - [Linkedin](www.linkedin.com/in/rodrigo-de-azevedo-carvalho) - [GitHub](https://github.com/carioca-au)
+
+### Notifications
+
+The `check-dead-queue` command accepts `--google-chat-url` for a Google Chat
+incoming webhook. Supply either option or both to send notifications to the
+corresponding destinations:
+
+```bash
+check-dead-queue --slack_url "$SLACK_WEBHOOK_URL" --google-chat-url "$GOOGLE_CHAT_WEBHOOK_URL"
+```
+
+Google Chat receives a text message containing the notification title and body.
+The checker sends a notification only when it finds a dead-letter queue with messages.
+After deploying the change, its workflow can pass both webhook options directly.
