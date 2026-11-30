@@ -102,8 +102,8 @@ Developed by **Rodrigo de Azevedo Carvalho** - [Linkedin](www.linkedin.com/in/ro
 
 ### Notifications
 
-Commands that accept `--slack_url` also accept `--google-chat-url` for a Google
-Chat incoming webhook. Supply either option or both to send notifications to the
+The `check-dead-queue` command accepts `--google-chat-url` for a Google Chat
+incoming webhook. Supply either option or both to send notifications to the
 corresponding destinations:
 
 ```bash
@@ -111,6 +111,5 @@ check-dead-queue --slack_url "$SLACK_WEBHOOK_URL" --google-chat-url "$GOOGLE_CHA
 ```
 
 Google Chat receives a text message containing the notification title and body.
-Notification thresholds and dry-run behavior follow the existing Slack behavior.
-After building and deploying a container with this change, workflow manifests in
-the configuration repository can pass both webhook options directly, without a relay.
+The checker sends a notification only when it finds a dead-letter queue with messages.
+After deploying the change, its workflow can pass both webhook options directly.
