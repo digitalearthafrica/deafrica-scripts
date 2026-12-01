@@ -4,8 +4,9 @@ Copies Sentinel-1 monthly mosaic tiles from the CDSE eodata
 archive into a DE Africa bucket and writes a metadata.json STAC item alongside
 the tifs.
 
-Designed to run once a month (e.g. as an Argo cron step):
+Designed to run weekly, revisiting the previous six completed months:
 
+    s1-monthly-mosaic-sync --months-back 6
     s1-monthly-mosaic-sync --date 2025-01                        # dev bucket (default)
     s1-monthly-mosaic-sync --date 2025-01 \\
         --dst-bucket deafrica-sentinel-1-monthly-mosaic  # production
@@ -217,8 +218,10 @@ def dst_client():
 def _head(s3, bucket: str, key: str) -> dict | None:
     try:
         return s3.head_object(Bucket=bucket, Key=key)
-    except botocore.exceptions.ClientError:
-        return None
+    except botocore.exceptions.ClientError as e:
+        if e.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
+            return None
+        raise
 
 
 def load_africa_extent(extent: str):
@@ -415,12 +418,13 @@ def process_tile(
     src_base = f"{SRC_PREFIX}/{year}/{month}/01/{name}"
     dst_base = f"{DST_PREFIX}/{year}/{month}/01/{name}"
 
-    if not overwrite and _head(s3_dst, dst_bucket, f"{dst_base}/metadata.json"):
-        log.info(f"  {name}: metadata.json already exists - skipping")
-        return {"tile": name, "status": "exists"}
-
-    tmpdir = tempfile.mkdtemp(prefix=f"s1sync_{tile5}_")
+    tmpdir = None
     try:
+        if not overwrite and _head(s3_dst, dst_bucket, f"{dst_base}/metadata.json"):
+            log.info(f"  {name}: metadata.json already exists - skipping")
+            return {"tile": name, "status": "exists"}
+
+        tmpdir = tempfile.mkdtemp(prefix=f"s1sync_{tile5}_")
         grids = {}
         uploaded = []
         for pol in POLARIZATIONS:
@@ -484,15 +488,113 @@ def process_tile(
         log.error(f"  {name}: failed: {e}")
         return {"tile": name, "status": "error", "error": str(e)}
     finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        if tmpdir is not None:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def months_to_sync(date, months_back, now=None) -> list[tuple[str, str]]:
+    """Select an explicit month or the previous N completed UTC months."""
+    if (date is None) == (months_back is None):
+        raise click.UsageError("Provide exactly one of --date or --months-back.")
+    if date is not None:
+        m = re.fullmatch(r"(\d{4})-(\d{2})(?:-\d{2})?", date)
+        if m:
+            try:
+                datetime(int(m[1]), int(m[2]), 1)
+                return [(m[1], m[2])]
+            except ValueError:
+                pass
+        raise click.BadParameter(
+            f"Expected a valid YYYY-MM month, got {date!r}", param_hint="--date"
+        )
+
+    month_start = (now or datetime.now(timezone.utc)).replace(day=1)
+    months = []
+    for _ in range(months_back):
+        month_start = (month_start - timedelta(days=1)).replace(day=1)
+        months.append((month_start.strftime("%Y"), month_start.strftime("%m")))
+    return list(reversed(months))
+
+
+def sync_month(
+    s3_src,
+    s3_dst,
+    year,
+    month,
+    src_bucket,
+    dst_bucket,
+    africa,
+    tiles,
+    limit,
+    max_workers,
+    overwrite,
+    dry_run,
+) -> dict:
+    """Re-list and sync one month; an empty source listing is not an error."""
+    names = list_month_tiles(s3_src, src_bucket, year, month)
+    if not names:
+        log.info(f"{year}-{month}: not yet available at CDSE; check again next run")
+        return {"month": f"{year}-{month}", "status": "not_available"}
+
+    selected = african_tiles(names, africa)
+
+    if tiles:
+        wanted = {t.strip().upper() for t in tiles.split(",")}
+        selected = [(n, t5) for n, t5 in selected if t5 in wanted]
+        log.info(f"--tiles filter: {len(selected)} tiles remain")
+    if limit:
+        selected = selected[:limit]
+        log.info(f"--limit: processing first {len(selected)} tiles")
+
+    if dry_run:
+        return {
+            "month": f"{year}-{month}",
+            "dst_bucket": dst_bucket,
+            "tile_count": len(selected),
+            "tiles": [n for n, _ in selected],
+        }
+
+    log.info(
+        f"Syncing {len(selected)} tiles for {year}-{month} -> "
+        f"s3://{dst_bucket}/{DST_PREFIX}/{year}/{month}/01/ "
+        f"(max_workers={max_workers})"
+    )
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        results = list(
+            ex.map(
+                lambda nt: process_tile(
+                    s3_src,
+                    s3_dst,
+                    nt[0],
+                    nt[1],
+                    year,
+                    month,
+                    src_bucket,
+                    dst_bucket,
+                    overwrite,
+                ),
+                selected,
+            )
+        )
+
+    counts = {}
+    for r in results:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    return {"month": f"{year}-{month}", "summary": counts, "results": results}
 
 
 @click.command("s1-monthly-mosaic-sync")
 @click.option(
     "--date",
     "-d",
-    required=True,
     help="Mosaic month, YYYY-MM (a YYYY-MM-DD is accepted; the day is ignored).",
+)
+@click.option(
+    "--months-back",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Recheck the previous N completed UTC months, oldest first. "
+    "Unpublished months are skipped until the next run. Mutually exclusive with --date.",
 )
 @click.option(
     "--dst-bucket",
@@ -545,92 +647,64 @@ def process_tile(
     help="List the tiles that would be synced, copy nothing.",
 )
 def cli(
-    date, dst_bucket, src_bucket, extent, tiles, limit, max_workers, overwrite, dry_run
+    date,
+    months_back,
+    dst_bucket,
+    src_bucket,
+    extent,
+    tiles,
+    limit,
+    max_workers,
+    overwrite,
+    dry_run,
 ):
     """
-    Copy one month of Sentinel-1 IW monthly mosaics (VV/VH COGs) for
+    Copy Sentinel-1 IW monthly mosaics (VV/VH COGs) for
     Africa-intersecting tiles from CDSE eodata into a DE Africa bucket,
     writing a metadata.json STAC item per tile.
 
     Idempotent; safe to re-run for the same month after partial failures.
-    Exits non-zero if any tile fails.
+    Use --date for a single month or --months-back for rolling backfills.
+    Exits non-zero if any month or tile fails. An unpublished month is only
+    an error with --date; rolling backfills continue and retry on later runs.
     """
-    m = re.fullmatch(r"(\d{4})-(\d{2})(?:-\d{2})?", date)
-    if not m:
-        raise click.BadParameter(f"--date must be YYYY-MM, got {date!r}")
-    year, month = m.group(1), m.group(2)
-
+    months = months_to_sync(date, months_back)
     africa = load_africa_extent(extent)
-
     s3_src = cdse_client()
-    names = list_month_tiles(s3_src, src_bucket, year, month)
-    if not names:
-        log.error(
-            f"No tiles found for {year}-{month} - the mosaic may not be "
-            f"published yet (CDSE publishes these with a delay of several months)."
-        )
-        sys.exit(1)
-
-    selected = african_tiles(names, africa)
-
-    if tiles:
-        wanted = {t.strip().upper() for t in tiles.split(",")}
-        selected = [(n, t5) for n, t5 in selected if t5 in wanted]
-        log.info(f"--tiles filter: {len(selected)} tiles remain")
-    if limit:
-        selected = selected[:limit]
-        log.info(f"--limit: processing first {len(selected)} tiles")
-
-    if dry_run:
-        print(
-            json.dumps(
-                {
-                    "month": f"{year}-{month}",
-                    "dst_bucket": dst_bucket,
-                    "tile_count": len(selected),
-                    "tiles": [n for n, _ in selected],
-                },
-                indent=2,
+    s3_dst = None if dry_run else dst_client()
+    reports = []
+    failed = False
+    for year, month in months:
+        try:
+            report = sync_month(
+                s3_src,
+                s3_dst,
+                year,
+                month,
+                src_bucket,
+                dst_bucket,
+                africa,
+                tiles,
+                limit,
+                max_workers,
+                overwrite,
+                dry_run,
             )
-        )
-        return
+        except Exception as e:
+            log.exception(f"{year}-{month}: sync failed")
+            report = {"month": f"{year}-{month}", "status": "error", "error": str(e)}
+        reports.append(report)
+        counts = report.get("summary", {})
+        if (
+            report.get("status") == "error"
+            or counts.get("error")
+            or counts.get("missing_source")
+            or (date is not None and report.get("status") == "not_available")
+        ):
+            failed = True
 
-    s3_dst = dst_client()
-    log.info(
-        f"Syncing {len(selected)} tiles for {year}-{month} -> "
-        f"s3://{dst_bucket}/{DST_PREFIX}/{year}/{month}/01/ "
-        f"(max_workers={max_workers})"
-    )
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
-        results = list(
-            ex.map(
-                lambda nt: process_tile(
-                    s3_src,
-                    s3_dst,
-                    nt[0],
-                    nt[1],
-                    year,
-                    month,
-                    src_bucket,
-                    dst_bucket,
-                    overwrite,
-                ),
-                selected,
-            )
-        )
-
-    counts = {}
-    for r in results:
-        counts[r["status"]] = counts.get(r["status"], 0) + 1
-    print(
-        json.dumps(
-            {"month": f"{year}-{month}", "summary": counts, "results": results},
-            indent=2,
-        )
-    )
-
-    if counts.get("error") or counts.get("missing_source"):
+    print(json.dumps(reports[0] if date is not None else {"months": reports}, indent=2))
+    if failed:
         sys.exit(1)
 
 
