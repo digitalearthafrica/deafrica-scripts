@@ -266,7 +266,9 @@ def download_and_cog_chirps(
         message = f"Failed to handle {in_file} with error {e}"
 
         if google_chat_url is not None:
-            send_google_chat_notification(google_chat_url, "Chirps Rainfall Monthly", message)
+            send_google_chat_notification(
+                google_chat_url, "Chirps Rainfall Monthly", message
+            )
         if slack_url is not None:
             send_slack_notification(slack_url, "Chirps Rainfall Monthly", message)
         log.exception(message)
@@ -285,7 +287,9 @@ def download_and_cog_chirps(
 @click.option("--overwrite", is_flag=True, default=False)
 @google_chat_url_option
 @slack_url
-def cli_daily(year, month, day, s3_dst, overwrite, slack_url, google_chat_url: str = None):
+def cli_daily(
+    year, month, day, s3_dst, overwrite, slack_url, google_chat_url: str = None
+):
     """
     Download CHIRPS Africa daily tifs, COG, copy to
     S3 bucket.

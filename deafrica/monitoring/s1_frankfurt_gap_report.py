@@ -215,7 +215,9 @@ def cli(
         message += f"Error: `{error}`\n"
 
     if google_chat_url:
-        send_google_chat_notification(google_chat_url, "S1 Frankfurt Gap Report", message)
+        send_google_chat_notification(
+            google_chat_url, "S1 Frankfurt Gap Report", message
+        )
     if slack_url:
         send_slack_notification(slack_url, "S1 Frankfurt Gap Report", message)
     else:

@@ -16,7 +16,8 @@ from deafrica.utils import send_slack_notification
 
 
 def check_deadletter_queues(
-    slack_url: Optional[str] = None, log: Optional[logging.Logger] = None,
+    slack_url: Optional[str] = None,
+    log: Optional[logging.Logger] = None,
     google_chat_url: str = None,
 ):
     bad_queue_messages = []
@@ -43,7 +44,9 @@ def check_deadletter_queues(
             log.error(message)
         # Send a Slack message
         if google_chat_url is not None:
-            send_google_chat_notification(google_chat_url, "Dead Letter Checker", message)
+            send_google_chat_notification(
+                google_chat_url, "Dead Letter Checker", message
+            )
         if slack_url is not None:
             send_slack_notification(slack_url, "Dead Letter Checker", message)
         sys.exit(1)
@@ -65,7 +68,11 @@ def cli(slack_url, version: bool = False, google_chat_url: str = None):
         click.echo(__version__)
 
     log = setup_logging()
-    check_deadletter_queues(slack_url=slack_url, log=log, google_chat_url=google_chat_url,)
+    check_deadletter_queues(
+        slack_url=slack_url,
+        log=log,
+        google_chat_url=google_chat_url,
+    )
 
 
 if __name__ == "__main__":

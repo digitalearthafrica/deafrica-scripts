@@ -262,6 +262,8 @@ def cli(
         click.echo(__version__)
 
     generate_buckets_diff(
-        bucket_name=bucket_name, update_stac=update_stac, notification_url=slack_url,
+        bucket_name=bucket_name,
+        update_stac=update_stac,
+        notification_url=slack_url,
         google_chat_url=google_chat_url,
     )

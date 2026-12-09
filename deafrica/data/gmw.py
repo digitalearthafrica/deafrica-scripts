@@ -104,7 +104,9 @@ def get_gmw_africa_tiles() -> Set[str]:
     return gmw_africa_tiles
 
 
-def gmw_download_stac_cog(year: str, s3_dst: str, slack_url: str = None, google_chat_url: str = None) -> None:
+def gmw_download_stac_cog(
+    year: str, s3_dst: str, slack_url: str = None, google_chat_url: str = None
+) -> None:
     """
     Mangrove download, COG and STAC process
 
@@ -236,4 +238,9 @@ def cli(year, s3_dst, slack_url, google_chat_url: str = None):
     • 2020
     """
 
-    gmw_download_stac_cog(year=year, s3_dst=s3_dst, slack_url=slack_url, google_chat_url=google_chat_url,)
+    gmw_download_stac_cog(
+        year=year,
+        s3_dst=s3_dst,
+        slack_url=slack_url,
+        google_chat_url=google_chat_url,
+    )

@@ -129,7 +129,9 @@ def index_missing_odc_scenes(
     )
 
     if google_chat_url is not None:
-        send_google_chat_notification(google_chat_url, "S2 Collection 1 Gap Filler", message)
+        send_google_chat_notification(
+            google_chat_url, "S2 Collection 1 Gap Filler", message
+        )
     if slack_url is not None:
         send_slack_notification(slack_url, "S2 Collection 1 Gap Filler", message)
 

@@ -260,7 +260,9 @@ def cli(
         message += f"Example indexing failures: `{indexing_failures[:5]}`\n"
 
     if google_chat_url:
-        send_google_chat_notification(google_chat_url, "S1 Frankfurt Gap Filler", message)
+        send_google_chat_notification(
+            google_chat_url, "S1 Frankfurt Gap Filler", message
+        )
     if slack_url:
         send_slack_notification(slack_url, "S1 Frankfurt Gap Filler", message)
     else:

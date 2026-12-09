@@ -271,7 +271,9 @@ def get_missing_and_orphan_odc_scenes() -> tuple[set[str], set[str]]:
 
 
 def find_missing_s1_data(
-    bucket_name: str, slack_url: str, skip_sentinelhub_check: bool,
+    bucket_name: str,
+    slack_url: str,
+    skip_sentinelhub_check: bool,
     google_chat_url: str = None,
 ):
     log = setup_logging()
@@ -340,7 +342,9 @@ def find_missing_s1_data(
             )
 
         if google_chat_url:
-            send_google_chat_notification(google_chat_url, "S1 Gap Report", slack_message)
+            send_google_chat_notification(
+                google_chat_url, "S1 Gap Report", slack_message
+            )
         if slack_url:
             send_slack_notification(slack_url, "S1 Gap Report", slack_message)
             log.info("Slack notification sent")
