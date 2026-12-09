@@ -264,9 +264,7 @@ def download_and_cog_chirps(
         title = f"Chirps Rainfall {'Daily' if is_daily else 'Monthly'}"
 
         if google_chat_url is not None:
-            send_google_chat_notification(
-                google_chat_url, title, message
-            )
+            send_google_chat_notification(google_chat_url, title, message)
         log.exception(message)
 
         exit(1)
@@ -282,9 +280,7 @@ def download_and_cog_chirps(
 @click.option("--s3_dst", default="s3://deafrica-data-dev-af/rainfall_chirps_monthy/")
 @click.option("--overwrite", is_flag=True, default=False)
 @google_chat_url_option
-def cli_daily(
-    year, month, day, s3_dst, overwrite, google_chat_url: str = None
-):
+def cli_daily(year, month, day, s3_dst, overwrite, google_chat_url: str = None):
     """
     Download CHIRPS Africa daily tifs, COG, copy to
     S3 bucket.

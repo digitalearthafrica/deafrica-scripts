@@ -116,7 +116,6 @@ def fill_the_gap(
     log.info(f"Queue: {sync_queue_name}")
     log.info(f"Limit: {scenes_limit if scenes_limit else 'No limit'}")
 
-
     environment = "DEV" if "dev" in sync_queue_name else "PDS"
 
     latest_report = find_latest_report(

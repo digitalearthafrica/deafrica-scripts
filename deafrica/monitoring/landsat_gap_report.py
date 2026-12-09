@@ -195,7 +195,6 @@ def generate_buckets_diff(
     log.info(f"File Name {file_name}")
     log.info(f"Update all ({update_stac})")
 
-
     # Create connection to the inventory S3 bucket
     log.info(f"Retrieving keys from inventory bucket {LANDSAT_INVENTORY_PATH}")
     dest_paths = get_and_filter_keys(satellites=satellites)

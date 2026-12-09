@@ -63,7 +63,6 @@ def cli(version: bool = False, google_chat_url: str = None):
 
     log = setup_logging()
     check_deadletter_queues(
-
         log=log,
         google_chat_url=google_chat_url,
     )

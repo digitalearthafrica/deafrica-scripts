@@ -340,9 +340,7 @@ def find_missing_s1_data(
             )
 
         if google_chat_url:
-            send_google_chat_notification(
-                google_chat_url, "S1 Gap Report", message
-            )
+            send_google_chat_notification(google_chat_url, "S1 Gap Report", message)
         log.info(message)
     except Exception as exc:
         log.exception(exc)
@@ -377,7 +375,6 @@ def cli(
 
     find_missing_s1_data(
         bucket_name=bucket_name,
-
         skip_sentinelhub_check=skip_sentinelhub_check,
         google_chat_url=google_chat_url,
     )

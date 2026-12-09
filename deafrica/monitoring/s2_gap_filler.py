@@ -607,7 +607,6 @@ def cli(
         max_workers=max_workers,
         product_name=product_name,
         limit=limit,
-
         dryrun=dryrun,
         google_chat_url=google_chat_url,
     )
