@@ -8,6 +8,7 @@ s3://deafrica-landsat-dev/status-report/<satellite_date.csv.gz>
 
 from __future__ import annotations
 
+
 import csv
 import gzip
 import json
@@ -21,6 +22,9 @@ import datacube
 import pandas as pd
 from odc.aws import s3_client, s3_dump
 from yarl import URL
+
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
 
 from deafrica import __version__
 from deafrica.click_options import slack_url, update_stac
@@ -166,6 +170,7 @@ def generate_buckets_diff(
     file_name: str,
     update_stac: bool = False,
     notification_url: str = None,
+    google_chat_url: str = None,
 ):
     """
     Compare USGS bulk files and Africa inventory bucket detecting differences
@@ -324,6 +329,10 @@ def generate_buckets_diff(
     )
 
     if not update_stac and (len(missing_scenes) > 200 or len(orphaned_scenes) > 200):
+        if google_chat_url is not None:
+            send_google_chat_notification(
+                google_chat_url, f"{satellites} Gap Report", message
+            )
         if notification_url is not None:
             send_slack_notification(
                 notification_url, f"{satellites} Gap Report", message
@@ -346,6 +355,7 @@ def generate_buckets_diff(
     default=f"Satellite to be compared, supported ones are {SUPPORTED_SATELLITES}",
 )
 @update_stac
+@google_chat_url_option
 @slack_url
 @click.option("--version", is_flag=True, default=False)
 @click.command("landsat-gap-report")
@@ -355,6 +365,7 @@ def cli(
     update_stac: bool = False,
     slack_url: str = None,
     version: bool = False,
+    google_chat_url: str = None,
 ):
     """
     Publish missing scenes
@@ -369,4 +380,5 @@ def cli(
             file_name=FILES.get(satellite, None),
             update_stac=update_stac,
             notification_url=slack_url,
+            google_chat_url=google_chat_url,
         )

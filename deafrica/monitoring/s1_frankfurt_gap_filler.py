@@ -4,6 +4,9 @@ import logging
 import boto3
 import click
 
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
+
 from deafrica import __version__
 from deafrica.click_options import limit, slack_url
 from deafrica.logs import setup_logging
@@ -76,6 +79,7 @@ def find_latest_frankfurt_report_path(bucket_name: str, region_name: str) -> str
 )
 @click.option("--dryrun", is_flag=True, default=False)
 @limit
+@google_chat_url_option
 @slack_url
 def cli(
     worker_idx: int,
@@ -91,6 +95,7 @@ def cli(
     dryrun: bool,
     limit: int | None,
     slack_url: str | None,
+    google_chat_url: str = None,
 ) -> None:
     log = setup_logging()
 
@@ -254,6 +259,8 @@ def cli(
     if indexing_failures:
         message += f"Example indexing failures: `{indexing_failures[:5]}`\n"
 
+    if google_chat_url:
+        send_google_chat_notification(google_chat_url, "S1 Frankfurt Gap Filler", message)
     if slack_url:
         send_slack_notification(slack_url, "S1 Frankfurt Gap Filler", message)
     else:

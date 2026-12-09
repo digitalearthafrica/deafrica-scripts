@@ -5,6 +5,9 @@ from pathlib import Path
 
 import click
 
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
+
 from deafrica import __version__
 from deafrica.click_options import slack_url
 from deafrica.logs import setup_logging
@@ -54,6 +57,7 @@ log = logging.getLogger(__name__)
     default=None,
     help="Write the JSON report to a local file instead of S3.",
 )
+@google_chat_url_option
 @slack_url
 def cli(
     bucket_name: str,
@@ -69,6 +73,7 @@ def cli(
     output_key: str | None,
     local_output_json: Path | None,
     slack_url: str | None,
+    google_chat_url: str = None,
 ) -> None:
     log = setup_logging()
 
@@ -209,6 +214,8 @@ def cli(
     if error:
         message += f"Error: `{error}`\n"
 
+    if google_chat_url:
+        send_google_chat_notification(google_chat_url, "S1 Frankfurt Gap Report", message)
     if slack_url:
         send_slack_notification(slack_url, "S1 Frankfurt Gap Report", message)
     else:

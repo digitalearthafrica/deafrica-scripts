@@ -1,5 +1,12 @@
 import click
 
+google_chat_url = click.option(
+    "--google_chat_url",
+    "--google-chat-url",
+    help="Google Chat incoming webhook URL.",
+    default=None,
+)
+
 slack_url = click.option(
     "--slack_url",
     help="Slack url to use to send a notification",

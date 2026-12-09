@@ -7,6 +7,9 @@ from datacube import Datacube
 from odc.aws import s3_url_parse
 from tqdm import tqdm
 
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
+
 from deafrica import __version__
 from deafrica.click_options import limit, slack_url
 from deafrica.logs import setup_logging
@@ -27,6 +30,7 @@ def index_missing_odc_scenes(
     max_workers: int = 1,
     limit: int = None,
     slack_url: str = None,
+    google_chat_url: str = None,
 ) -> None:
     """
     Index a list of missing ODC scenes
@@ -124,6 +128,8 @@ def index_missing_odc_scenes(
         f"Failed to index missing ODC scenes: {failed}\n"
     )
 
+    if google_chat_url is not None:
+        send_google_chat_notification(google_chat_url, "S2 Collection 1 Gap Filler", message)
     if slack_url is not None:
         send_slack_notification(slack_url, "S2 Collection 1 Gap Filler", message)
 
@@ -138,6 +144,7 @@ def index_missing_odc_scenes(
 @click.argument("max_workers", type=int, nargs=1, default=1)
 @click.argument("product_name", type=str, nargs=1)
 @limit
+@google_chat_url_option
 @slack_url
 @click.option("--version", is_flag=True, default=False)
 def cli(
@@ -147,6 +154,7 @@ def cli(
     limit: int = None,
     slack_url: str = None,
     version: bool = False,
+    google_chat_url: str = None,
 ):
     """
     Index missing ODC scenes.
@@ -191,4 +199,5 @@ def cli(
         s3_report_folder_path=s3_report_folder_path,
         limit=limit,
         slack_url=slack_url,
+        google_chat_url=google_chat_url,
     )

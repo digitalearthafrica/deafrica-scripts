@@ -19,6 +19,12 @@ GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 
 
+def send_google_chat_notification(url: str, title: str, message: str):
+    """Send a message to a Google Chat incoming webhook."""
+    response = requests.post(url, json={"text": f"{title}\n\n{message}"}, timeout=30)
+    response.raise_for_status()
+
+
 def send_slack_notification(url: str, title: str, message: str):
     """
     Sends a slack notification.

@@ -17,6 +17,9 @@ from pyproj import CRS, Transformer
 from rasterio.session import AWSSession
 from shapely import geometry
 
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
+
 from deafrica import __version__
 from deafrica.click_options import limit, slack_url
 from deafrica.logs import setup_logging
@@ -444,6 +447,7 @@ def send_messages(
     limit: int = None,
     slack_url: str = None,
     dryrun: bool = False,
+    google_chat_url: str = None,
 ) -> None:
     """
     Publish a list of missing scenes to an specific queue
@@ -536,6 +540,8 @@ def send_messages(
         f"Sent Messages: {sent}\n"
         f"Failed Messages: {failed}\n"
     )
+    if (google_chat_url is not None) and (not dryrun):
+        send_google_chat_notification(google_chat_url, "S2 Gap Filler", message)
     if (slack_url is not None) and (not dryrun):
         send_slack_notification(slack_url, "S2 Gap Filler", message)
 
@@ -553,6 +559,7 @@ def send_messages(
 )
 @click.argument("product_name", type=str, nargs=1, default="s2_l2a")
 @limit
+@google_chat_url_option
 @slack_url
 @click.option("--version", is_flag=True, default=False)
 @click.option("--dryrun", is_flag=True, default=False)
@@ -565,6 +572,7 @@ def cli(
     slack_url: str = None,
     version: bool = False,
     dryrun: bool = False,
+    google_chat_url: str = None,
 ):
     """
     Publish missing scenes. Messages are backfilled for missing products. Missing products will
@@ -607,4 +615,5 @@ def cli(
         limit=limit,
         slack_url=slack_url,
         dryrun=dryrun,
+        google_chat_url=google_chat_url,
     )
