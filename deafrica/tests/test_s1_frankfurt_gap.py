@@ -677,7 +677,7 @@ def test_filler_reports_indexing_failure_after_successful_copy(tmp_path, monkeyp
     source = FakeS3Client(dataset_bodies())
     destination = FakeS3Client({})
     sns = FailingSNSClient()
-    slack_messages = []
+    chat_messages = []
     report = {
         "report_type": REPORT_TYPE,
         "schema_version": REPORT_SCHEMA_VERSION,
@@ -707,8 +707,8 @@ def test_filler_reports_indexing_failure_after_successful_copy(tmp_path, monkeyp
     )
     monkeypatch.setattr(
         s1_frankfurt_gap_filler,
-        "send_slack_notification",
-        lambda url, title, message: slack_messages.append(message),
+        "send_google_chat_notification",
+        lambda url, title, message: chat_messages.append(message),
     )
 
     result = CliRunner().invoke(
@@ -727,8 +727,8 @@ def test_filler_reports_indexing_failure_after_successful_copy(tmp_path, monkeyp
             "source-region",
             "--destination-region",
             "destination-region",
-            "--slack_url",
-            "http://example.com/slack",
+            "--google-chat-url",
+            "http://example.com/chat",
         ],
     )
 
@@ -738,8 +738,8 @@ def test_filler_reports_indexing_failure_after_successful_copy(tmp_path, monkeyp
     assert destination.bodies[METADATA_KEY] == source.bodies[METADATA_KEY]
     assert destination.uploads[-1] == METADATA_KEY
     assert len(sns.published) == 1
-    assert "Copy failures: `0`" in slack_messages[0]
-    assert "Indexing failures: `1`" in slack_messages[0]
+    assert "Copy failures: `0`" in chat_messages[0]
+    assert "Indexing failures: `1`" in chat_messages[0]
 
 
 def test_filler_does_not_publish_or_copy_metadata_after_asset_failure(
@@ -748,7 +748,7 @@ def test_filler_does_not_publish_or_copy_metadata_after_asset_failure(
     source = FakeS3Client(dataset_bodies())
     destination = FailingUploadS3Client({}, fail_key=asset_key("_VV.tif"))
     sns = FakeSNSClient()
-    slack_messages = []
+    chat_messages = []
     report = {
         "report_type": REPORT_TYPE,
         "schema_version": REPORT_SCHEMA_VERSION,
@@ -778,8 +778,8 @@ def test_filler_does_not_publish_or_copy_metadata_after_asset_failure(
     )
     monkeypatch.setattr(
         s1_frankfurt_gap_filler,
-        "send_slack_notification",
-        lambda url, title, message: slack_messages.append(message),
+        "send_google_chat_notification",
+        lambda url, title, message: chat_messages.append(message),
     )
 
     result = CliRunner().invoke(
@@ -798,8 +798,8 @@ def test_filler_does_not_publish_or_copy_metadata_after_asset_failure(
             "source-region",
             "--destination-region",
             "destination-region",
-            "--slack_url",
-            "http://example.com/slack",
+            "--google-chat-url",
+            "http://example.com/chat",
         ],
     )
 
@@ -809,8 +809,8 @@ def test_filler_does_not_publish_or_copy_metadata_after_asset_failure(
     assert METADATA_KEY not in destination.bodies
     assert METADATA_KEY not in destination.uploads
     assert sns.published == []
-    assert "Copy failures: `1`" in slack_messages[0]
-    assert "Indexing failures: `0`" in slack_messages[0]
+    assert "Copy failures: `1`" in chat_messages[0]
+    assert "Indexing failures: `0`" in chat_messages[0]
 
 
 def test_filler_publishes_existing_complete_retry(tmp_path, monkeypatch):
@@ -937,7 +937,7 @@ def test_filler_can_publish_existing_complete_metadata_from_report(
 def test_filler_dryrun_publishes_nothing(tmp_path, monkeypatch):
     source = FakeS3Client(dataset_bodies())
     destination = FakeS3Client({})
-    slack_messages = []
+    chat_messages = []
     report = {
         "report_type": REPORT_TYPE,
         "schema_version": REPORT_SCHEMA_VERSION,
@@ -969,8 +969,8 @@ def test_filler_dryrun_publishes_nothing(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         s1_frankfurt_gap_filler,
-        "send_slack_notification",
-        lambda url, title, message: slack_messages.append(message),
+        "send_google_chat_notification",
+        lambda url, title, message: chat_messages.append(message),
     )
 
     result = CliRunner().invoke(
@@ -990,13 +990,13 @@ def test_filler_dryrun_publishes_nothing(tmp_path, monkeypatch):
             "--destination-region",
             "destination-region",
             "--dryrun",
-            "--slack_url",
-            "http://example.com/slack",
+            "--google-chat-url",
+            "http://example.com/chat",
         ],
     )
 
     assert result.exit_code == 0
     assert destination.uploads == []
     assert destination.bodies == {}
-    assert "Indexing messages published: `0`" in slack_messages[0]
-    assert "Indexing messages planned: `1`" in slack_messages[0]
+    assert "Indexing messages published: `0`" in chat_messages[0]
+    assert "Indexing messages planned: `1`" in chat_messages[0]

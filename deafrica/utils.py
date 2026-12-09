@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -20,36 +21,26 @@ FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 
 
 def send_google_chat_notification(url: str, title: str, message: str):
-    """Send a message to a Google Chat incoming webhook."""
-    response = requests.post(url, json={"text": f"{title}\n\n{message}"}, timeout=30)
-    response.raise_for_status()
-
-
-def send_slack_notification(url: str, title: str, message: str):
-    """
-    Sends a slack notification.
-    :param url: (str) Slack webhook url
-    :param title: (str) Slack notification title
-    :param message: (str) Slack notification message in markdown
-    """
-
-    content = {
-        "text": f"{title}",
-        "blocks": [
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": f"{message}",
-                },
-            }
-        ],
-    }
-
-    response = requests.post(url, json=content)
-
-    # Raise exception if response is not 200
-    response.raise_for_status()
+    """Send a best-effort message to a Google Chat incoming webhook."""
+    text = f"{title}\n\n{message}".replace(":red_circle:", "🔴")
+    suffix = "\n… (message truncated)"
+    if len(json.dumps({"text": text}).encode("utf-8")) > 30000:
+        low, high = 0, len(text)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if len(json.dumps({"text": text[:mid] + suffix}).encode("utf-8")) <= 30000:
+                low = mid
+            else:
+                high = mid - 1
+        text = text[:low] + suffix
+    try:
+        response = requests.post(url, json={"text": text}, timeout=30)
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        # Exception text can contain the webhook URL.
+        logging.getLogger(__name__).error(
+            "Google Chat notification failed (%s)", type(exc).__name__
+        )
 
 
 def split_list_equally(list_to_split: list, num_inter_lists: int):

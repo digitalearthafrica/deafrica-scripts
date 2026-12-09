@@ -21,9 +21,7 @@ from rio_stac import create_stac_item
 from deafrica.click_options import google_chat_url as google_chat_url_option
 from deafrica.utils import send_google_chat_notification
 
-from deafrica.click_options import slack_url
 from deafrica.logs import setup_logging
-from deafrica.utils import send_slack_notification
 
 MONTHLY_URL_TEMPLATE = (
     "https://data.chc.ucsb.edu/products/CHIRPS/v2.0/africa_monthly/tifs/{in_file}"
@@ -136,7 +134,6 @@ def download_and_cog_chirps(
     s3_dst: str,
     day: str = None,
     overwrite: bool = False,
-    slack_url: str = None,
     test_local_file: str = None,  # For offline testing
     google_chat_url: str = None,
 ):
@@ -264,13 +261,12 @@ def download_and_cog_chirps(
 
     except Exception as e:
         message = f"Failed to handle {in_file} with error {e}"
+        title = f"Chirps Rainfall {'Daily' if is_daily else 'Monthly'}"
 
         if google_chat_url is not None:
             send_google_chat_notification(
-                google_chat_url, "Chirps Rainfall Monthly", message
+                google_chat_url, title, message
             )
-        if slack_url is not None:
-            send_slack_notification(slack_url, "Chirps Rainfall Monthly", message)
         log.exception(message)
 
         exit(1)
@@ -286,9 +282,8 @@ def download_and_cog_chirps(
 @click.option("--s3_dst", default="s3://deafrica-data-dev-af/rainfall_chirps_monthy/")
 @click.option("--overwrite", is_flag=True, default=False)
 @google_chat_url_option
-@slack_url
 def cli_daily(
-    year, month, day, s3_dst, overwrite, slack_url, google_chat_url: str = None
+    year, month, day, s3_dst, overwrite, google_chat_url: str = None
 ):
     """
     Download CHIRPS Africa daily tifs, COG, copy to
@@ -315,7 +310,6 @@ def cli_daily(
         day=day,
         s3_dst=s3_dst,
         overwrite=overwrite,
-        slack_url=slack_url,
         google_chat_url=google_chat_url,
     )
 
@@ -326,8 +320,7 @@ def cli_daily(
 @click.option("--s3_dst", default="s3://deafrica-data-dev-af/rainfall_chirps_monthy/")
 @click.option("--overwrite", is_flag=True, default=False)
 @google_chat_url_option
-@slack_url
-def cli_monthly(year, month, s3_dst, overwrite, slack_url, google_chat_url: str = None):
+def cli_monthly(year, month, s3_dst, overwrite, google_chat_url: str = None):
     """
     Download CHIRPS Africa monthly tifs, COG, copy to
     S3 bucket.
@@ -355,6 +348,5 @@ def cli_monthly(year, month, s3_dst, overwrite, slack_url, google_chat_url: str 
         month=month,
         s3_dst=s3_dst,
         overwrite=overwrite,
-        slack_url=slack_url,
         google_chat_url=google_chat_url,
     )

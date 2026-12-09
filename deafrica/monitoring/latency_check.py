@@ -1,5 +1,5 @@
 """
-# Send slack notification when latency check detects higher than specified latency on Landsat 8/9 and Sentinel 1/2 scenes
+# Send a notification when latency check detects higher than specified latency on Landsat 8/9 and Sentinel 1/2 scenes
 """
 
 from datetime import date, datetime, timedelta, timezone
@@ -9,50 +9,37 @@ from typing import Optional
 import boto3
 import click
 import datacube
-import requests
 from botocore import UNSIGNED
 from botocore.config import Config
 
 from deafrica import __version__
-from deafrica.click_options import slack_url
 from deafrica.logs import setup_logging
-from deafrica.utils import (
-    send_slack_notification,
-)
+from deafrica.utils import send_google_chat_notification
 
 
-def latency_check_slack(
+def send_latency_notification(
     sensor: str,
     exceeded: str,
-    notification_url: str = None,
     google_chat_url: str = None,
 ) -> None:
     """
-    Function to send a slack message reporting high latency on a given sensor
+    Function to send a Google Chat message reporting high latency on a given sensor
     :param sensor:(str) satellite name
     :param exceeded: (str)
-    :param notification_url:(str) Slack notification URL
+
     :return:(None)
     """
     log = setup_logging()
 
     log.info(f"Satellite: {sensor}")
     log.info(f"Exceeded: {exceeded}")
-    log.info(f"Notification URL: {notification_url}")
 
     message = dedent(f"Data Latency Checker - Latency Exceed on {sensor}!\n")
     message += f"Exceeded: {exceeded}\n"
 
     log.info(message)
-    if notification_url is not None:
-        send_slack_notification(notification_url, "Data Latency Checker", message)
     if google_chat_url:
-        response = requests.post(
-            google_chat_url,
-            json={"text": f"Data Latency Checker\n\n{message}"},
-            timeout=30,
-        )
-        response.raise_for_status()
+        send_google_chat_notification(google_chat_url, "Data Latency Checker", message)
 
 
 def s3_latency_check(bucket_name: str, prefix: str) -> Optional[int]:
@@ -86,16 +73,15 @@ def s3_latency_check(bucket_name: str, prefix: str) -> Optional[int]:
 def latency_checker(
     satellite: str = "ls9_sr",
     latency: int = 3,
-    notification_slack_url: str = None,
     bucket_name: str = "deafrica-landsat",
     prefix: str = "collection02/level-2/standard/oli-tirs/2023/",
     google_chat_url: str = None,
 ) -> int:
     """
-    Function to detect and send a slack message to the given URL reporting higher than specified latency on the given sensor
+    Function to detect and send a Google Chat message to the given URL reporting higher than specified latency on the given sensor
     :param satellite:(str) Name of satellite (product)
     :param latency:(int) Maximum latency for satellite in days
-    :param notification_slack_url:(str) Slack notification URL
+
     :param bucket_name: (str) Name of the S3 bucket
     :param prefix: (str) Prefix of the objects in the bucket
     :return:(None)
@@ -132,26 +118,23 @@ def latency_checker(
 
         if len(ds) <= 0 and s3_latency is not None and s3_latency > latency:
             # Latency exceeded in both Data Cube and S3 bucket
-            latency_check_slack(
+            send_latency_notification(
                 sensor=satellite,
                 exceeded="Latency exceeded in Data Cube and S3 bucket",
-                notification_url=notification_slack_url,
                 google_chat_url=google_chat_url,
             )
         elif len(ds) <= 0:
             # Latency exceeded in Data Cube
-            latency_check_slack(
+            send_latency_notification(
                 sensor=satellite,
                 exceeded="Latency exceeded in Data Cube",
-                notification_url=notification_slack_url,
                 google_chat_url=google_chat_url,
             )
         elif s3_latency is not None and s3_latency > latency:
             # Latency exceeded in S3 bucket
-            latency_check_slack(
+            send_latency_notification(
                 sensor=satellite,
                 exceeded="Latency exceeded in S3 bucket",
-                notification_url=notification_slack_url,
                 google_chat_url=google_chat_url,
             )
         else:
@@ -191,7 +174,6 @@ def latency_checker(
     required=True,
     default="ls9_sr",
 )
-@slack_url
 @click.option(
     "--google_chat_url",
     "--google-chat-url",
@@ -204,12 +186,11 @@ def cli(
     bucket_name,
     latency,
     satellite,
-    slack_url,
     version,
     google_chat_url,
 ):
     """
-    Post a high latency warning message on Slack given a latency on a product or satellite
+    Post a high latency warning message on Google Chat given a latency on a product or satellite
 
     \b
     PREFIX is the prefix of the objects in the bucket.
@@ -223,7 +204,6 @@ def cli(
     res = latency_checker(
         satellite=satellite,
         latency=latency,
-        notification_slack_url=slack_url,
         bucket_name=bucket_name,
         prefix=prefix,
         google_chat_url=google_chat_url,

@@ -27,13 +27,12 @@ from deafrica.click_options import google_chat_url as google_chat_url_option
 from deafrica.utils import send_google_chat_notification
 
 from deafrica import __version__
-from deafrica.click_options import slack_url, update_stac
+from deafrica.click_options import update_stac
 from deafrica.inventory import list_inventory
 from deafrica.logs import setup_logging
 from deafrica.utils import (
     convert_str_to_date,
     download_file_to_tmp,
-    send_slack_notification,
     time_process,
 )
 
@@ -169,7 +168,6 @@ def generate_buckets_diff(
     satellites: str,
     file_name: str,
     update_stac: bool = False,
-    notification_url: str = None,
     google_chat_url: str = None,
 ):
     """
@@ -196,7 +194,7 @@ def generate_buckets_diff(
     log.info(f"Satellites {satellites}")
     log.info(f"File Name {file_name}")
     log.info(f"Update all ({update_stac})")
-    log.info(f"Notification URL ({notification_url})")
+
 
     # Create connection to the inventory S3 bucket
     log.info(f"Retrieving keys from inventory bucket {LANDSAT_INVENTORY_PATH}")
@@ -333,10 +331,6 @@ def generate_buckets_diff(
             send_google_chat_notification(
                 google_chat_url, f"{satellites} Gap Report", message
             )
-        if notification_url is not None:
-            send_slack_notification(
-                notification_url, f"{satellites} Gap Report", message
-            )
         raise Exception(f"More than 200 scenes were found \n {message}")
 
 
@@ -356,14 +350,12 @@ def generate_buckets_diff(
 )
 @update_stac
 @google_chat_url_option
-@slack_url
 @click.option("--version", is_flag=True, default=False)
 @click.command("landsat-gap-report")
 def cli(
     bucket_name: str,
     satellite: str,
     update_stac: bool = False,
-    slack_url: str = None,
     version: bool = False,
     google_chat_url: str = None,
 ):
@@ -379,6 +371,5 @@ def cli(
             satellites=satellite.split("_"),
             file_name=FILES.get(satellite, None),
             update_stac=update_stac,
-            notification_url=slack_url,
             google_chat_url=google_chat_url,
         )

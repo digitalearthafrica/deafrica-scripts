@@ -16,14 +16,11 @@ from deafrica.click_options import google_chat_url as google_chat_url_option
 from deafrica.utils import send_google_chat_notification
 
 from deafrica import __version__
-from deafrica.click_options import limit, slack_url
+from deafrica.click_options import limit
 from deafrica.logs import setup_logging
 from deafrica.monitoring.gap_report import (
     find_latest_report,
     read_report_missing_scenes,
-)
-from deafrica.utils import (
-    send_slack_notification,
 )
 
 S3_BUCKET_PATH = "s3://deafrica-landsat/status-report/"
@@ -102,7 +99,6 @@ def fill_the_gap(
     landsat: str,
     sync_queue_name: str,
     scenes_limit: Optional[int] = None,
-    notification_url: str = None,
     google_chat_url: str = None,
 ) -> None:
     """
@@ -111,7 +107,7 @@ def fill_the_gap(
     :param landsat:(str) satellite name
     :param sync_queue_name:(str) Queue name
     :param scenes_limit:(int) limit of how many scenes will be filled
-    :param notification_url:(str) Slack notification URL
+
     :return:(None)
     """
     log = setup_logging()
@@ -119,7 +115,7 @@ def fill_the_gap(
     log.info(f"Satellite: {landsat}")
     log.info(f"Queue: {sync_queue_name}")
     log.info(f"Limit: {scenes_limit if scenes_limit else 'No limit'}")
-    log.info(f"Notification URL: {notification_url}")
+
 
     environment = "DEV" if "dev" in sync_queue_name else "PDS"
 
@@ -169,8 +165,6 @@ def fill_the_gap(
     log.info(message)
     if google_chat_url is not None and result["sent"] > 0:
         send_google_chat_notification(google_chat_url, "Landsat Gap Filler", message)
-    if notification_url is not None and result["sent"] > 0:
-        send_slack_notification(notification_url, "Landsat Gap Filler", message)
 
     if (int(result["failed"]) + len(returned["failed"])) > 0:
         sys.exit(1)
@@ -193,14 +187,12 @@ def fill_the_gap(
 )
 @limit
 @google_chat_url_option
-@slack_url
 @click.option("--version", is_flag=True, default=False)
 @click.command("landsat-gap-filler")
 def cli(
     satellite: str,
     sync_queue_name: str = "sync_queue_name",
     limit: int = None,
-    slack_url: str = None,
     version: bool = False,
     google_chat_url: str = None,
 ):
@@ -224,6 +216,5 @@ def cli(
         landsat=satellite,
         sync_queue_name=sync_queue_name,
         scenes_limit=limit,
-        notification_url=slack_url,
         google_chat_url=google_chat_url,
     )
