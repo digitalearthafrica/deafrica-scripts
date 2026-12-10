@@ -13,6 +13,7 @@ from botocore import UNSIGNED
 from botocore.config import Config
 
 from deafrica import __version__
+from deafrica.click_options import google_chat_url as google_chat_url_option
 from deafrica.logs import setup_logging
 from deafrica.utils import send_google_chat_notification
 
@@ -174,12 +175,7 @@ def latency_checker(
     required=True,
     default="ls9_sr",
 )
-@click.option(
-    "--google_chat_url",
-    "--google-chat-url",
-    default=None,
-    help="Google Chat incoming webhook URL.",
-)
+@google_chat_url_option
 @click.option("--version", is_flag=True, default=False)
 def cli(
     prefix,

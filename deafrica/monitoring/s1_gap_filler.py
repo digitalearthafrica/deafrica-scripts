@@ -9,7 +9,7 @@ from odc.aws import s3_url_parse
 from yarl import URL
 
 from deafrica import __version__
-from deafrica.click_options import limit
+from deafrica.click_options import ignored_slack_url, limit
 from deafrica.logs import setup_logging
 from deafrica.monitoring.gap_report import (
     find_latest_report,
@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 @click.argument("max-workers", type=int, nargs=1, required=True)
 @click.argument("sns-topic-arn", type=str, nargs=1, required=True)
 @limit
+@ignored_slack_url
 @click.option("--version", is_flag=True, default=False)
 @click.option("--dryrun", is_flag=True, default=False)
 def cli(
