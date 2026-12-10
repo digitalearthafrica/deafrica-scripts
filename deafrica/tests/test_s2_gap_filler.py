@@ -62,7 +62,6 @@ def test_publish_message_s2_gap_filler(s3_report_path: URL):
             max_workers=1,
             idx=0,
             queue_name=SQS_QUEUE_NAME,
-            slack_url=None,
         )
 
         queue = get_queue(queue_name=SQS_QUEUE_NAME)

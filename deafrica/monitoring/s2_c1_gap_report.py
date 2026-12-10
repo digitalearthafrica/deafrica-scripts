@@ -8,13 +8,13 @@ import pandas as pd
 from odc.aws import s3_client, s3_dump
 from yarl import URL
 
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
+
 from deafrica import __version__
-from deafrica.click_options import slack_url, update_stac
+from deafrica.click_options import update_stac
 from deafrica.inventory import list_inventory
 from deafrica.logs import setup_logging
-from deafrica.utils import (
-    send_slack_notification,
-)
 
 SENTINEL_2_C1_INVENTORY_PATH = URL(
     "s3://deafrica-sentinel-2-l2a-c1-inventory/deafrica-sentinel-2-l2a-c1/deafrica-sentinel-2-l2a-c1-inventory/"
@@ -80,14 +80,14 @@ def get_odc_keys(log) -> set:
 def generate_buckets_diff(
     bucket_name: str,
     update_stac: bool = False,
-    notification_url: str = None,
+    google_chat_url: str = None,
 ) -> None:
     """
     Compare Sentinel-2-c1 buckets in US and Africa and detect differences
     A report containing missing keys will be written to s3://deafrica-sentinel-2-l2a-c1/status-report
     :param bucket_name: (str) Bucket where the gap report is
     :param update_stac: (bool) Define if the report will contain all scenes from the source for an update
-    :param notification_url: (str) Optional slack URL in case of you want to send a slack notification
+
     """
 
     log = setup_logging()
@@ -207,15 +207,15 @@ def generate_buckets_diff(
         or (len(missing_odc_scenes) > 200 and len(indexed_keys) > 0)
         or len(orphaned_odc_scenes) > 200
     ):
-        if notification_url is not None:
-            send_slack_notification(
-                notification_url, "S2 C1 Gap Report - Exception", message
+        if google_chat_url is not None:
+            send_google_chat_notification(
+                google_chat_url, "S2 C1 Gap Report - Exception", message
             )
         raise Exception(f"More than 200 scenes were found \n {message}")
     else:
-        if notification_url is not None:
-            send_slack_notification(
-                notification_url,
+        if google_chat_url is not None:
+            send_google_chat_notification(
+                google_chat_url,
                 "S2 C1 Gap Report - Success",
                 message + "\n Missing scenes below threshold",
             )
@@ -229,14 +229,14 @@ def generate_buckets_diff(
     default="Bucket where the gap report is",
 )
 @update_stac
-@slack_url
+@google_chat_url_option
 @click.option("--version", is_flag=True, default=False)
 @click.command("s2-c1-gap-report")
 def cli(
     bucket_name: str,
     update_stac: bool = False,
-    slack_url: str = None,
     version: bool = False,
+    google_chat_url: str = None,
 ):
     """
     Publish missing scenes
@@ -246,5 +246,7 @@ def cli(
         click.echo(__version__)
 
     generate_buckets_diff(
-        bucket_name=bucket_name, update_stac=update_stac, notification_url=slack_url
+        bucket_name=bucket_name,
+        update_stac=update_stac,
+        google_chat_url=google_chat_url,
     )

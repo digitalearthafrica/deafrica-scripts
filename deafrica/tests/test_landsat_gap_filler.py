@@ -118,11 +118,3 @@ def test_exceptions(s3_report_path: URL):
                 sync_queue_name=SQS_QUEUE_NAME,
                 scenes_limit="string test",
             )
-
-        # Fake slack notification
-        with pytest.raises(Exception):
-            fill_the_gap(
-                landsat="Landsat_5",
-                sync_queue_name=SQS_QUEUE_NAME,
-                notification_url="fake_notification",
-            )

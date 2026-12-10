@@ -7,15 +7,17 @@ from datacube import Datacube
 from odc.aws import s3_url_parse
 from tqdm import tqdm
 
+from deafrica.click_options import google_chat_url as google_chat_url_option
+from deafrica.utils import send_google_chat_notification
+
 from deafrica import __version__
-from deafrica.click_options import limit, slack_url
+from deafrica.click_options import limit
 from deafrica.logs import setup_logging
 from deafrica.monitoring.gap_report import (
     find_latest_report,
     read_report_missing_odc_scenes,
 )
 from deafrica.utils import (
-    send_slack_notification,
     split_list_equally,
 )
 
@@ -26,7 +28,7 @@ def index_missing_odc_scenes(
     s3_report_folder_path: str,
     max_workers: int = 1,
     limit: int = None,
-    slack_url: str = None,
+    google_chat_url: str = None,
 ) -> None:
     """
     Index a list of missing ODC scenes
@@ -36,7 +38,7 @@ def index_missing_odc_scenes(
         max_workers: (int) total number of pods used for the task. This number is used to
             split the number of scenes equally among the PODS
         idx: (int) sequential index which will be used to define the range of scenes that the POD will work with
-        slack_url: (str) Optional slack URL in case of you want to send a slack notification
+
 
     returns:
         None.
@@ -119,13 +121,15 @@ def index_missing_odc_scenes(
         f"{error_flag}*Indexing missing scenes for product {product_name} (worker {idx}) - {environment}*\n"
         f"Total missing ODC scenes: {len(files)}\n"
         f"Attempted missing ODC scenes to index: {len(scene_paths)}\n"
-        f"Failed missing ODC scenes to index: {len(split_list_scenes[idx]) - len(indexed)}\n"
-        f"Indexed missing ODC scenes: {indexed}\n"
-        f"Failed to index missing ODC scenes: {failed}\n"
+        f"Failed missing ODC scenes to index: {len(failed)}\n"
+        f"Indexed missing ODC scenes: {len(indexed)}\n"
+        f"Failed scene sample (up to 5): {failed[:5]}\n"
     )
 
-    if slack_url is not None:
-        send_slack_notification(slack_url, "S2 Collection 1 Gap Filler", message)
+    if google_chat_url is not None:
+        send_google_chat_notification(
+            google_chat_url, f"{product_name} Gap Filler", message
+        )
 
     log.info(message)
 
@@ -138,15 +142,15 @@ def index_missing_odc_scenes(
 @click.argument("max_workers", type=int, nargs=1, default=1)
 @click.argument("product_name", type=str, nargs=1)
 @limit
-@slack_url
+@google_chat_url_option
 @click.option("--version", is_flag=True, default=False)
 def cli(
     idx: int,
     product_name: str,
     max_workers: int = 1,
     limit: int = None,
-    slack_url: str = None,
     version: bool = False,
+    google_chat_url: str = None,
 ):
     """
     Index missing ODC scenes.
@@ -157,7 +161,7 @@ def cli(
             split the number of scenes equally among the PODS
         product_name (str): Product name being indexed.
         limit: (str) optional limit of messages to be read from the report
-        slack_url: (str) Slack notification channel hook URL
+
         version: (bool) echo the scripts version
 
     """
@@ -190,5 +194,5 @@ def cli(
         product_name=product_name,
         s3_report_folder_path=s3_report_folder_path,
         limit=limit,
-        slack_url=slack_url,
+        google_chat_url=google_chat_url,
     )
