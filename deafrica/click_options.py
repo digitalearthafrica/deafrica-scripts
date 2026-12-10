@@ -12,6 +12,7 @@ def _warn_ignored_slack_url(ctx, param, value):
 
 ignored_slack_url = click.option(
     "--slack_url",
+    "--slack-url",
     hidden=True,
     expose_value=False,
     callback=_warn_ignored_slack_url,
