@@ -4,16 +4,18 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Tuple
 
 import click
 import pystac
 import requests
+import rasterio
 from odc.apps.dc_tools._docs import odc_uuid
 from odc.aws import s3_dump, s3_head_object
 from pystac.utils import datetime_to_str
 from rasterio.io import MemoryFile
+from rasterio.windows import Window, from_bounds
 from rio_cogeo import cog_translate
 from rio_cogeo.profiles import cog_profiles
 from rio_stac import create_stac_item
@@ -27,6 +29,14 @@ MONTHLY_URL_TEMPLATE = (
     "https://data.chc.ucsb.edu/products/CHIRPS/v2.0/africa_monthly/tifs/{in_file}"
 )
 DAILY_URL_TEMPLATE = "https://data.chc.ucsb.edu/products/CHIRPS/v2.0/africa_daily/tifs/p05/{year}/{in_file}"
+MONTHLY_V3_URL_TEMPLATE = (
+    "https://data.chc.ucsb.edu/products/CHIRPS/v3.0/monthly/africa/tifs/{in_file}"
+)
+DAILY_V3_URL_TEMPLATE = (
+    "https://data.chc.ucsb.edu/products/CHIRPS/v3.0/daily/final/rnl/{year}/{in_file}"
+)
+# Match the provider's monthly Africa subset (west, south, east, north).
+CHIRPS_AFRICA_BOUNDS = (-20.0, -40.0, 55.0, 40.0)
 CHIRPS_USER_AGENT = "Mozilla/5.0"
 # One GET per attempt. These pauses sit between retries of that same GET.
 DOWNLOAD_RETRY_PAUSES_SECONDS = (15, 30, 60)
@@ -59,6 +69,52 @@ def source_dataset_path(path: str) -> str:
     if path.endswith(".gz"):
         return f"/vsigzip/{path}"
     return path
+
+
+def crop_chirps_africa(path: str) -> MemoryFile:
+    """Copy an Africa window on the source grid without resampling rainfall."""
+    output = MemoryFile()
+    try:
+        with rasterio.open(path) as source:
+            if source.crs != rasterio.crs.CRS.from_epsg(4326) or source.count != 1:
+                raise ValueError("Expected a single-band EPSG:4326 CHIRPS raster")
+            if source.transform.b or source.transform.d:
+                raise ValueError("Expected a north-up CHIRPS raster")
+            window = from_bounds(*CHIRPS_AFRICA_BOUNDS, transform=source.transform)
+            # Source spacing is stored as float32, so nominal pixel boundaries
+            # can be a few millionths of a degree away from integer offsets.
+            window = Window(
+                *(
+                    round(value)
+                    for value in (
+                        window.col_off,
+                        window.row_off,
+                        window.width,
+                        window.height,
+                    )
+                )
+            )
+            if (
+                window.col_off < 0
+                or window.row_off < 0
+                or window.col_off + window.width > source.width
+                or window.row_off + window.height > source.height
+            ):
+                raise ValueError("CHIRPS source does not cover the Africa subset")
+            profile = source.profile.copy()
+            profile.update(
+                driver="GTiff",
+                width=int(window.width),
+                height=int(window.height),
+                transform=source.window_transform(window),
+                nodata=-9999,
+            )
+            with output.open(**profile) as destination:
+                destination.write(source.read(window=window))
+        return output
+    except Exception:
+        output.close()
+        raise
 
 
 def download_chirps_source(href: str) -> Optional[str]:
@@ -136,69 +192,97 @@ def download_and_cog_chirps(
     overwrite: bool = False,
     test_local_file: str = None,  # For offline testing
     google_chat_url: str = None,
+    version: str = "2.0",
 ):
     # Cleaning and sanity checks
+    if version not in ("2.0", "3.0"):
+        raise ValueError("Supported CHIRPS versions are 2.0 and 3.0")
+    year, month, day = check_values(year, month, day)
+    datetime(int(year), int(month), int(day) if day is not None else 1)
+    if version == "3.0" and int(year) < 1981:
+        raise ValueError("CHIRPS v3 starts in 1981")
     s3_dst = s3_dst.rstrip("/")
 
     # Set up file strings. The remote file is chosen later with one GET.
     is_daily = day is not None
+    monthly_url = MONTHLY_V3_URL_TEMPLATE if version == "3.0" else MONTHLY_URL_TEMPLATE
+    daily_url = DAILY_V3_URL_TEMPLATE if version == "3.0" else DAILY_URL_TEMPLATE
+    source_prefix = f"chirps-v{version}"
+    if version == "3.0" and is_daily:
+        source_prefix += ".rnl"
     if is_daily:
         # Set up a daily process
-        in_file = f"chirps-v2.0.{year}.{month}.{day}.tif.gz"
-        plain_file = f"chirps-v2.0.{year}.{month}.{day}.tif"
-        in_href = DAILY_URL_TEMPLATE.format(year=year, in_file=in_file)
+        plain_file = f"{source_prefix}.{year}.{month}.{day}.tif"
+        in_file = plain_file if version == "3.0" else f"{plain_file}.gz"
+        in_href = daily_url.format(year=year, in_file=in_file)
 
-        file_base = f"{s3_dst}/{year}/{month}/chirps-v2.0_{year}.{month}.{day}"
+        file_base = f"{s3_dst}/{year}/{month}/{source_prefix}_{year}.{month}.{day}"
         out_data = f"{file_base}.tif"
         out_stac = f"{file_base}.stac-item.json"
 
         start_datetime = f"{year}-{month}-{day}T00:00:00Z"
         end_datetime = f"{year}-{month}-{day}T23:59:59Z"
-        product_name = "rainfall_chirps_daily"
+        product_name = (
+            "rainfall_chirps_daily_rnl_v3"
+            if version == "3.0"
+            else "rainfall_chirps_daily"
+        )
     else:
         # Set up a monthly process
-        in_file = f"chirps-v2.0.{year}.{month}.tif.gz"
-        plain_file = f"chirps-v2.0.{year}.{month}.tif"
-        in_href = MONTHLY_URL_TEMPLATE.format(in_file=in_file)
+        plain_file = f"{source_prefix}.{year}.{month}.tif"
+        in_file = plain_file if version == "3.0" else f"{plain_file}.gz"
+        in_href = monthly_url.format(in_file=in_file)
 
-        file_base = f"{s3_dst}/chirps-v2.0_{year}.{month}"
+        file_base = f"{s3_dst}/{source_prefix}_{year}.{month}"
         out_data = f"{file_base}.tif"
         out_stac = f"{file_base}.stac-item.json"
 
         _, end = calendar.monthrange(int(year), int(month))
         start_datetime = f"{year}-{month}-01T00:00:00Z"
         end_datetime = f"{year}-{month}-{end}T23:59:59Z"
-        product_name = "rainfall_chirps_monthly"
+        product_name = (
+            "rainfall_chirps_monthly_v3"
+            if version == "3.0"
+            else "rainfall_chirps_monthly"
+        )
 
         # Set to 15 for the STAC metadata
         day = 15
 
     downloaded_path = None
+    africa_source = None
     try:
         if test_local_file is not None:
             in_data = source_dataset_path(test_local_file)
             log.info(f"TEST MODE: Using local test file {test_local_file}")
         else:
-            if not overwrite and s3_head_object(out_stac) is not None:
+            if (
+                not overwrite
+                and s3_head_object(out_stac) is not None
+                and s3_head_object(out_data) is not None
+            ):
                 log.info(f"Working on {in_file}")
                 log.warning(f"File {out_stac} already exists. Skipping.")
                 return
 
             downloaded_path = download_chirps_source(in_href)
-            if downloaded_path is None:
+            if downloaded_path is None and version == "2.0":
                 log.warning("Couldn't find the gzipped file, trying the .tif")
                 in_file = plain_file
                 if is_daily:
-                    in_href = DAILY_URL_TEMPLATE.format(year=year, in_file=in_file)
+                    in_href = daily_url.format(year=year, in_file=in_file)
                 else:
-                    in_href = MONTHLY_URL_TEMPLATE.format(in_file=in_file)
+                    in_href = monthly_url.format(in_file=in_file)
                 downloaded_path = download_chirps_source(in_href)
-                if downloaded_path is None:
-                    log.error("Couldn't find the .tif file either, aborting")
-                    sys.exit(1)
+            if downloaded_path is None:
+                log.error(f"Source not available: {in_href}")
+                sys.exit(1)
             in_data = source_dataset_path(downloaded_path)
 
         log.info(f"Working on {in_file}")
+        if version == "3.0" and is_daily:
+            africa_source = crop_chirps_africa(in_data)
+            in_data = africa_source.name
 
         # COG and STAC
         with MemoryFile() as mem_dst:
@@ -213,22 +297,36 @@ def download_and_cog_chirps(
             _, end = calendar.monthrange(int(year), int(month))
             item = create_stac_item(
                 mem_dst,
-                id=str(odc_uuid("chirps", "2.0", [in_file])),
+                id=str(odc_uuid("chirps", version, [in_file])),
                 with_proj=True,
-                input_datetime=datetime(int(year), int(month), int(day)),
+                input_datetime=datetime(
+                    int(year), int(month), int(day), tzinfo=timezone.utc
+                ),
                 properties={
-                    "odc:processing_datetime": datetime_to_str(datetime.now()),
+                    "odc:processing_datetime": datetime_to_str(
+                        datetime.now(timezone.utc)
+                    ),
                     "odc:product": product_name,
                     "start_datetime": start_datetime,
                     "end_datetime": end_datetime,
                 },
             )
             item.set_self_href(out_stac)
+            if version == "3.0":
+                item.properties.update(
+                    {
+                        "chirps:version": version,
+                        "chirps:maturity": "final",
+                    }
+                )
+                if is_daily:
+                    item.properties["chirps:disaggregation"] = "rnl"
             # Manually redo the asset
             del item.assets["asset"]
             item.assets["rainfall"] = pystac.Asset(
                 href=out_data,
-                title="CHIRPS-v2.0",
+                title=f"CHIRPS-v{version}"
+                + (" rnl" if version == "3.0" and is_daily else ""),
                 media_type=pystac.MediaType.COG,
                 roles=["data"],
             )
@@ -239,7 +337,11 @@ def download_and_cog_chirps(
                         target=in_href,
                         title="Source file",
                         rel=pystac.RelType.DERIVED_FROM,
-                        media_type="application/gzip",
+                        media_type=(
+                            "application/gzip"
+                            if in_href.endswith(".gz")
+                            else pystac.MediaType.GEOTIFF
+                        ),
                     )
                 ]
             )
@@ -269,6 +371,8 @@ def download_and_cog_chirps(
 
         exit(1)
     finally:
+        if africa_source is not None:
+            africa_source.close()
         if downloaded_path is not None and os.path.exists(downloaded_path):
             os.remove(downloaded_path)
 
@@ -277,28 +381,38 @@ def download_and_cog_chirps(
 @click.option("--year", default="2020")
 @click.option("--month", default="01")
 @click.option("--day", default="01")
-@click.option("--s3_dst", default="s3://deafrica-data-dev-af/rainfall_chirps_monthy/")
+@click.option(
+    "--s3_dst",
+    default=None,
+    help="Output S3 prefix; defaults to the matching development product.",
+)
+@click.option(
+    "--chirps-version",
+    "version",
+    type=click.Choice(["2.0", "3.0"]),
+    default="2.0",
+    show_default=True,
+)
 @click.option("--overwrite", is_flag=True, default=False)
 @google_chat_url_option
-def cli_daily(year, month, day, s3_dst, overwrite, google_chat_url: str = None):
-    """
-    Download CHIRPS Africa daily tifs, COG, copy to
-    S3 bucket.
+def cli_daily(
+    year, month, day, s3_dst, overwrite, version, google_chat_url: str = None
+):
+    """Download CHIRPS daily rainfall, convert to COG and write to S3.
 
-    GeoTIFFs are copied from here:
-        https://data.chc.ucsb.edu/products/CHIRPS/v2.0/africa_daily/tifs/p05/
-
-    Example:
-    download-chirps-daily
-        --s3_dst s3://deafrica-data-dev-af/rainfall_chirps_monthy/
-        --year 1983
-        --month 01
-        --day 01
-
-    Available years are 1981-2021.
+    Defaults to v2. Use --chirps-version 3.0 for final ERA5-disaggregated
+    daily v3 data (rnl), available from 1981. V3 daily files are cropped
+    to the provider's monthly Africa extent without resampling.
     """
 
     year, month, day = check_values(year, month, day)
+    if s3_dst is None:
+        product = (
+            "rainfall_chirps_daily_rnl_v3"
+            if version == "3.0"
+            else "rainfall_chirps_daily"
+        )
+        s3_dst = f"s3://deafrica-data-dev-af/{product}/"
 
     download_and_cog_chirps(
         year=year,
@@ -307,37 +421,42 @@ def cli_daily(year, month, day, s3_dst, overwrite, google_chat_url: str = None):
         s3_dst=s3_dst,
         overwrite=overwrite,
         google_chat_url=google_chat_url,
+        version=version,
     )
 
 
 @click.command("download-chirps")
 @click.option("--year", default="2020")
 @click.option("--month", default="01")
-@click.option("--s3_dst", default="s3://deafrica-data-dev-af/rainfall_chirps_monthy/")
+@click.option(
+    "--s3_dst",
+    default=None,
+    help="Output S3 prefix; defaults to the matching development product.",
+)
+@click.option(
+    "--chirps-version",
+    "version",
+    type=click.Choice(["2.0", "3.0"]),
+    default="2.0",
+    show_default=True,
+)
 @click.option("--overwrite", is_flag=True, default=False)
 @google_chat_url_option
-def cli_monthly(year, month, s3_dst, overwrite, google_chat_url: str = None):
-    """
-    Download CHIRPS Africa monthly tifs, COG, copy to
-    S3 bucket.
+def cli_monthly(year, month, s3_dst, overwrite, version, google_chat_url: str = None):
+    """Download CHIRPS monthly Africa rainfall, convert to COG and write to S3.
 
-    GeoTIFFs are copied from here:
-        https://data.chc.ucsb.edu/products/CHIRPS/v2.0/africa_monthly/tifs/
-
-    Run with:
-        for m in {01..12};
-        do download-chirps
-        --s3_dst s3://deafrica-data-dev-af/rainfall_chirps_monthy/
-        --year 1983
-        --month $m;
-        done
-
-    to download a whole year.
-
-    Available years are 1981-2021.
+    Defaults to v2. Use --chirps-version 3.0 for the final v3 Africa files,
+    available from 1981. Supply --year, --month and optionally --s3_dst.
     """
 
     year, month, _ = check_values(year, month, None)
+    if s3_dst is None:
+        product = (
+            "rainfall_chirps_monthly_v3"
+            if version == "3.0"
+            else "rainfall_chirps_monthly"
+        )
+        s3_dst = f"s3://deafrica-data-dev-af/{product}/"
 
     download_and_cog_chirps(
         year=year,
@@ -345,4 +464,5 @@ def cli_monthly(year, month, s3_dst, overwrite, google_chat_url: str = None):
         s3_dst=s3_dst,
         overwrite=overwrite,
         google_chat_url=google_chat_url,
+        version=version,
     )
